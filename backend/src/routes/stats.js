@@ -1,23 +1,36 @@
 const express = require('express');
-const fs = require('fs');
-const path = require('path');
 const router = express.Router();
-const DATA_PATH = path.join(__dirname, '../../data/items.json');
+const { getItemsFileStats, readItems } = require('../utils/dataStore');
+const { mean } = require('../utils/stats');
+
+let cachedStats = null;
+let cachedMtimeMs = null;
+
+async function getStats() {
+  const fileStats = await getItemsFileStats();
+
+  if (cachedStats && cachedMtimeMs === fileStats.mtimeMs) {
+    return cachedStats;
+  }
+
+  const items = await readItems();
+  cachedStats = {
+    total: items.length,
+    averagePrice: items.length ? mean(items.map((item) => item.price)) : 0,
+  };
+  cachedMtimeMs = fileStats.mtimeMs;
+
+  return cachedStats;
+}
 
 // GET /api/stats
-router.get('/', (req, res, next) => {
-  fs.readFile(DATA_PATH, (err, raw) => {
-    if (err) return next(err);
-
-    const items = JSON.parse(raw);
-    // Intentional heavy CPU calculation
-    const stats = {
-      total: items.length,
-      averagePrice: items.reduce((acc, cur) => acc + cur.price, 0) / items.length
-    };
-
+router.get('/', async (req, res, next) => {
+  try {
+    const stats = await getStats();
     res.json(stats);
-  });
+  } catch (err) {
+    next(err);
+  }
 });
 
 module.exports = router;
